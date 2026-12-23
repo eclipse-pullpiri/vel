@@ -41,3 +41,29 @@ crate.from_cargo(
 )
 use_repo(crate, "vel_crates")
 
+###############################################################################
+# S-CORE modules used only by C++ binding plugins (src/plugins/*).
+#
+# The VEL core does not depend on them. They are dev_dependency, so they are part of the
+# module graph only when VEL is the root module and never reach a project that consumes VEL.
+# For a local module checkout add a local_path_override here; do not commit it.
+###############################################################################
+bazel_dep(name = "score_lifecycle", version = "0.10.1", dev_dependency = True)
+
+bazel_dep(name = "score_baselibs", version = "0.2.17", dev_dependency = True)
+
+bazel_dep(name = "score_communication", version = "0.6.0", dev_dependency = True)
+
+# C++ toolchain (same GCC toolchain as the lifecycle workspace).
+bazel_dep(name = "score_bazel_cpp_toolchains", version = "1.0.5", dev_dependency = True)
+bazel_dep(name = "score_bazel_platforms", version = "1.3.0", dev_dependency = True)
+
+gcc = use_extension("@score_bazel_cpp_toolchains//extensions:gcc.bzl", "gcc", dev_dependency = True)
+gcc.toolchain(
+    name = "score_gcc_x86_64_toolchain",
+    target_cpu = "x86_64",
+    target_os = "linux",
+    use_default_package = True,
+    version = "12.2.0",
+)
+use_repo(gcc, "score_gcc_x86_64_toolchain")

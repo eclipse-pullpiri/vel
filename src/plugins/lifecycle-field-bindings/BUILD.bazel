@@ -1,0 +1,20 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+package(default_visibility = ["//visibility:public"])
+
+# VEL Lifecycle field-binding plugin (C++), loaded by the Rust VEL collector core.
+#
+#   bazel build --config=x86_64-linux //src/plugins/lifecycle-field-bindings:liblifecycle-field-bindings.so
+#
+# ILmControl comes from score_lifecycle; mw::com from score_communication.
+cc_binary(
+    name = "liblifecycle-field-bindings.so",
+    srcs = ["lifecycle_field_bindings.cpp"],
+    linkshared = True,
+    deps = [
+        "//src/plugin-abi:plugin_sdk",
+        "@score_baselibs//score/string_manipulation/arguments",
+        "@score_communication//score/mw/com",
+        "@score_lifecycle//score/launch_manager:control_cc",
+    ],
+)
