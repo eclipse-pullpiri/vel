@@ -63,14 +63,15 @@ external consumers; only this plugin changes then.
    `examples/demo_verification/lifecycle_demo_test.json` sets `bin_dir` to `/tmp/tests/examples`; remove components
    that cannot be built on the host from its `components` and the `Running` run target first.
    ```
-   bazel build //score/launch_manager:launch_manager //examples/control_application:lmcontrol //examples/control_application:control_daemon //examples/cpp_alive_supervised_app //examples/cpp_lifecycle_app //examples/c_supervised_app //examples/demo_verification:examples_lm_config
+   bazel build --config=x86_64-linux //score/launch_manager:launch_manager //examples/control_application:lmcontrol //examples/control_application:control_daemon //examples/cpp_alive_supervised_app //examples/cpp_lifecycle_app //examples/demo_verification:examples_lm_config
    L=$PWD; D=/tmp/tests/examples; sudo mkdir -p $D/etc
    sudo cp $L/bazel-bin/score/launch_manager/src/daemon/launch_manager $L/bazel-bin/examples/control_application/{lmcontrol,control_daemon} \
-     $L/bazel-bin/examples/cpp_alive_supervised_app/cpp_alive_supervised_app $L/bazel-bin/examples/cpp_lifecycle_app/cpp_lifecycle_app \
-     $L/bazel-bin/examples/c_supervised_app/c_supervised_app $D/
+     $L/bazel-bin/examples/cpp_alive_supervised_app/cpp_alive_supervised_app $L/bazel-bin/examples/cpp_lifecycle_app/cpp_lifecycle_app $D/
    sudo cp $L/bazel-bin/examples/demo_verification/etc/lifecycle_demo_test.bin $L/tests/utils/environments/mw_com_config.json \
      $L/examples/demo_verification/logging.json $D/etc/
    ```
+   `--config=x86_64-linux` selects the Lifecycle hermetic GCC toolchain. Without it Bazel uses the host compiler and
+   fails with "absolute path inclusion(s) found".
    The `ActivationResult` event of the Launch Manager instance must allow two subscribers (`maxSubscribers: 2`):
    `control_daemon` takes one, the plugin the other. The manifest above allows it; with 1, the plugin fails with
    "Subscriber count exceeded".
