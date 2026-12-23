@@ -199,9 +199,22 @@ class LifecycleFieldBindings final : public vel::sdk::FieldBindingProvider
         }
         else
         {
+            bool activation_seen = false;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                activation_seen = activation_seen_;
+            }
             std::ostringstream reason;
-            reason << "get_active_run_target() failed: " << active.error() << "; waiting for activation events";
-            log_.Warn("run_target_unavailable", reason.str());
+            reason << "get_active_run_target() failed: " << active.error();
+            if (!activation_seen)
+            {
+                // No event announces an already-active Run Target, so without the pull its state
+                // could stay unreported. Fail the start so the host can retry it.
+                Stop();
+                return vel::sdk::StartError{VEL_ERR_SOURCE_UNAVAILABLE, reason.str()};
+            }
+            // An activation callback already supplied the Run Target: the pull adds nothing.
+            log_.Warn("run_target_unavailable", reason.str() + "; activation already received");
         }
         return std::nullopt;
     }
@@ -285,6 +298,8 @@ class LifecycleFieldBindings final : public vel::sdk::FieldBindingProvider
         snapshot["message_id"] = NewUuidV4();
         snapshot["source_id"] = kSourceId;
         snapshot["resource_id"] = resource_id_;
+        // Plugin observation time: ILmControl provides no event timestamp, so this is when the
+        // callback or the start-up pull was handled, not when the activation occurred.
         snapshot["timestamp_ns"] = std::to_string(NowNs());
         snapshot["run_target"] = run_target;
 

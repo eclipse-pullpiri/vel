@@ -14,8 +14,46 @@ calls `activate_run_target()`.
 | `vel.input_queue_depth` | Default 256. |
 
 The plugin supplies `message_id`, `source_id`, `resource_id`, `timestamp_ns` and `run_target`; `ILmControl` exposes no
-per-process state. A raw record that does not satisfy the configured raw schema is dropped with a `SCHEMA_VIOLATION`
-diagnostic (error 1005), so the schema in use must require only fields the plugin supplies.
+per-process state, `workload_id`, `execution_id` or `state`. A raw record that does not satisfy the configured raw
+schema is dropped with a `SCHEMA_VIOLATION` diagnostic (error 1005), so the schema in use must require only fields the
+plugin supplies. With a schema that also requires `workload_id`, `execution_id` or `state` (such as the default
+`score-lifecycle-state`), every record is rejected.
+
+`timestamp_ns` is the plugin observation time: `ILmControl` provides no event timestamp, so it is taken when the
+activation callback or the start-up pull is handled, not when the activation occurred.
+
+The Run Target that is already active at start-up is read with `get_active_run_target()`, because no activation event
+announces it. If that call fails and no activation callback has supplied a Run Target yet, `Start()` fails with
+`VEL_ERR_SOURCE_UNAVAILABLE` so the host can retry it.
+
+## Selecting a matching schema
+
+`ILmControl` provides only the active Run Target, so the plugin is a Run Target-only source. The default
+`score-lifecycle-state` schema and its collector config require fields the plugin cannot supply. To use the plugin,
+copy `lifecycle-collector.yaml`, point `inputSchemaRef` at a raw schema that requires only the supplied fields, and
+set `additionalFields: reject` only if no other field is expected:
+
+```yaml
+kind: RawEvidenceSchema
+metadata: {name: score-lifecycle-run-target, version: 1.0.0}
+spec:
+  owner: score
+  encoding: json
+  messageType: ScoreLifecycleState
+  additionalFields: reject
+  fields:
+    - {name: message_id, path: $.message_id, type: string, required: true}
+    - {name: source_id, path: $.source_id, type: string, required: true}
+    - {name: resource_id, path: $.resource_id, type: string, required: true}
+    - {name: timestamp_ns, path: $.timestamp_ns, type: uint64, required: true}
+    - {name: run_target, path: $.details.run_target, type: string, required: true}
+```
+
+The normalization rule and output schema selected by the collector config must not require `workload_id`,
+`execution_id` or `state` either. The default rule and `score-normalized-evidence` require them (as
+`identity.workloadId`, `identity.executionInstanceId` and `identity.correlationId`), so a matching rule is needed before
+Run Target records can be normalized. The remaining fields become available when the Lifecycle module exposes them to
+external consumers; only this plugin changes then.
 
 ## Run against a real Launch Manager
 
