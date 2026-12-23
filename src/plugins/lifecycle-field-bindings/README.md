@@ -60,26 +60,30 @@ external consumers; only this plugin changes then.
 `<lifecycle>` is a checkout of `https://github.com/eclipse-score/lifecycle`.
 
 1. **Build and stage the Launch Manager** (in `<lifecycle>`). The demo configuration
-   `examples/demo_verification/lifecycle_demo_test.json` sets `bin_dir` to `/tmp/tests/examples`; remove components
-   that cannot be built on the host from its `components` and the `Running` run target first.
+   `examples/demo_verification/lifecycle_demo_test.json` sets `bin_dir` to `/tmp/tests/examples`. Use a minimal copy
+   of it in `<lifecycle>`: components `control_daemon` and `cpp_alive_supervised_app` only, `Startup` depending on
+   `control_daemon` and `Running` on both. Add it to the `demo_verification` `BUILD` file with `launch_manager_config`
+   (for example as `minimal_lm_config`) and build that target instead of `examples_lm_config`.
    ```
-   bazel build --config=x86_64-linux //score/launch_manager:launch_manager //examples/control_application:lmcontrol //examples/control_application:control_daemon //examples/cpp_alive_supervised_app //examples/cpp_lifecycle_app //examples/demo_verification:examples_lm_config
+   bazel build --config=x86_64-linux //score/launch_manager:launch_manager //examples/control_application:lmcontrol //examples/control_application:control_daemon //examples/cpp_alive_supervised_app //examples/demo_verification:minimal_lm_config
    L=$PWD; D=/tmp/tests/examples; sudo mkdir -p $D/etc
    sudo cp $L/bazel-bin/score/launch_manager/src/daemon/launch_manager $L/bazel-bin/examples/control_application/{lmcontrol,control_daemon} \
-     $L/bazel-bin/examples/cpp_alive_supervised_app/cpp_alive_supervised_app $L/bazel-bin/examples/cpp_lifecycle_app/cpp_lifecycle_app $D/
-   sudo cp $L/bazel-bin/examples/demo_verification/etc/lifecycle_demo_test.bin $L/tests/utils/environments/mw_com_config.json \
-     $L/examples/demo_verification/logging.json $D/etc/
+     $L/bazel-bin/examples/cpp_alive_supervised_app/cpp_alive_supervised_app $D/
+   sudo cp $L/bazel-bin/examples/demo_verification/etc/lifecycle_demo_minimal.bin $L/tests/utils/environments/mw_com_config.json $D/etc/
+   sudo cp $L/examples/demo_verification/logging_console.json $D/etc/logging.json
    ```
    `--config=x86_64-linux` selects the Lifecycle hermetic GCC toolchain. Without it Bazel uses the host compiler and
    fails with "absolute path inclusion(s) found".
    The `ActivationResult` event of the Launch Manager instance must allow two subscribers (`maxSubscribers: 2`):
-   `control_daemon` takes one, the plugin the other. The manifest above allows it; with 1, the plugin fails with
-   "Subscriber count exceeded".
+   `control_daemon` takes one, the plugin the other. Set it in `$L/tests/utils/environments/mw_com_config.json`; with 1,
+   the plugin fails with "Subscriber count exceeded". Every process needs a unique `applicationID` (or none, then the
+   uid is used); a shared one makes the second subscriber drop the first one's method handlers, and
+   `lmcontrol` then fails with "communication error".
 
 2. **Start the Launch Manager** (root; it starts in the `Startup` run target):
    ```
    sudo rm -f /dev/shm/lola-*
-   cd /tmp/tests/examples && sudo ./launch_manager -c etc/lifecycle_demo_test.bin
+   cd /tmp/tests/examples && sudo ./launch_manager -c etc/lifecycle_demo_minimal.bin
    ```
 
 3. **Build and stage the collector and plugin** (in this repository):
@@ -88,13 +92,14 @@ external consumers; only this plugin changes then.
    bazel build --config=x86_64-linux //src/plugins/lifecycle-field-bindings:liblifecycle-field-bindings.so
    mkdir -p ~/vel_run/plugins && cp -f bazel-bin/src/plugins/lifecycle-field-bindings/liblifecycle-field-bindings.so ~/vel_run/plugins/
    ```
-   The collector needs a manifest for the same service: `/tmp/tests/examples/etc/mw_com_config.json`, or
-   `examples/mw_com_config.json` of this folder (the upstream documentation manifest with `maxSubscribers` 2).
+   The collector needs its own minimal consumer manifest: `examples/mw_com_config.json` of this folder (consumer
+   instance only, no provider settings, own `applicationID` 2000). Do not point it at the Launch Manager's manifest:
+   both processes would then share one `applicationID`, which must be unique per process.
 
 4. **Start the collector** (root, because the Launch Manager's shared memory is root-owned; it may start before or
    after the Launch Manager):
    ```
-   sudo bazel-bin/src/collector/vel_collector_bin --config $PWD/interfaces/score-evidence-layer-package/collectors/lifecycle-collector.yaml --plugin-dir ~/vel_run --resource-id node-1 --setting mw_com_config=/tmp/tests/examples/etc/mw_com_config.json --wait-secs 60
+   sudo bazel-bin/src/collector/vel_collector_bin --config $PWD/interfaces/score-evidence-layer-package/collectors/lifecycle-collector.yaml --plugin-dir ~/vel_run --resource-id node-1 --setting mw_com_config=$PWD/src/plugins/lifecycle-field-bindings/examples/mw_com_config.json --wait-secs 60
    ```
    Expected log: `stage="PLUGIN" event=source_connected`, then `stage="SOURCE"` and `stage="EMIT"`.
 
