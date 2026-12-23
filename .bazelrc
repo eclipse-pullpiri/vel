@@ -29,7 +29,6 @@ test --test_output=errors
 build --per_file_copt=external/.*@-w
 build --host_per_file_copt=external/.*@-w
 build:stub --@score_baselibs//score/mw/log/flags:KRemote_Logging=False
-build:stub --@score_baselibs//score/json:base_library=nlohmann
 build:x86_64-linux --config=stub
 build:x86_64-linux --config=score-linux-x86_64
 build:score-linux-x86_64 --host_platform=@score_bazel_platforms//:x86_64-linux-gcc_12.2.0-posix
