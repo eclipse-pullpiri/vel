@@ -185,7 +185,7 @@ class LifecycleFieldBindings final : public vel::sdk::FieldBindingProvider
         {
             std::ostringstream reason;
             reason << "register_run_target_activation_callback failed: " << registered.error();
-            Stop();
+            AbortStart();
             return vel::sdk::StartError{VEL_ERR_SOURCE_UNAVAILABLE, reason.str()};
         }
         log_.Info("source_connected", "run target activation callback registered");
@@ -209,8 +209,9 @@ class LifecycleFieldBindings final : public vel::sdk::FieldBindingProvider
             if (!activation_seen)
             {
                 // No event announces an already-active Run Target, so without the pull its state
-                // could stay unreported. Fail the start so the host can retry it.
-                Stop();
+                // could stay unreported. Fail the start so the host can retry it. An activation that
+                // arrives while the connection is released stays queued for the retry.
+                AbortStart();
                 return vel::sdk::StartError{VEL_ERR_SOURCE_UNAVAILABLE, reason.str()};
             }
             // An activation callback already supplied the Run Target: the pull adds nothing.
@@ -224,12 +225,12 @@ class LifecycleFieldBindings final : public vel::sdk::FieldBindingProvider
         std::unique_ptr<ILmControl> lm_control;
         {
             std::lock_guard<std::mutex> lock(mutex_);
+            queue_.clear();     // also discards events kept across a failed Start()
             if (!started_ && !lm_control_)
             {
                 return;
             }
             started_ = false;   // Enqueue drops events from here on
-            queue_.clear();
             lm_control = std::move(lm_control_);
         }
         lm_control.reset();     // outside the lock: may wait for callbacks in flight
@@ -269,6 +270,25 @@ class LifecycleFieldBindings final : public vel::sdk::FieldBindingProvider
     }
 
   private:
+    /// Releases the connection after a failed Start() without discarding queued events. The
+    /// connection is released first, while `started_` is still set: this waits for callbacks in
+    /// flight, and each of them still enqueues its event. The host retries Start(); the queued
+    /// events keep their original observation time and precede the retry's start-up pull.
+    void AbortStart()
+    {
+        std::unique_ptr<ILmControl> lm_control;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            lm_control = std::move(lm_control_);
+        }
+        lm_control.reset();  // outside the lock: may wait for callbacks in flight
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            started_ = false;
+        }
+        log_.Info("source_disconnected", "LmControl connection released");
+    }
+
     void InitializeRuntimeOnce()
     {
         static std::once_flag once;
