@@ -179,7 +179,7 @@ class LifecycleFieldBindings final : public vel::sdk::FieldBindingProvider
 
         const auto registered = control->register_run_target_activation_callback(
             [this](RunTargetActivationSource source, RunTargetName run_target) {
-                OnRunTargetActivated(source, std::string{run_target.as_string_view()});
+                OnRunTargetActivated(source, run_target.as_string_view());
             });
         if (!registered.has_value())
         {
@@ -225,12 +225,15 @@ class LifecycleFieldBindings final : public vel::sdk::FieldBindingProvider
         std::unique_ptr<ILmControl> lm_control;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            queue_.clear();     // also discards events kept across a failed Start()
+            // The host calls Stop() after a failed Start() (PluginProvider::start). AbortStart()
+            // has already released the connection, so this returns here and keeps the events
+            // queued during the failed attempt for the retry.
             if (!started_ && !lm_control_)
             {
                 return;
             }
             started_ = false;   // Enqueue drops events from here on
+            queue_.clear();     // a real stop of a started provider discards its pending events
             lm_control = std::move(lm_control_);
         }
         lm_control.reset();     // outside the lock: may wait for callbacks in flight
@@ -302,11 +305,24 @@ class LifecycleFieldBindings final : public vel::sdk::FieldBindingProvider
     }
 
     /// Push path: invoked from the mw::com callback thread when a Run Target activation completes.
-    void OnRunTargetActivated(RunTargetActivationSource source, const std::string& run_target)
+    void OnRunTargetActivated(RunTargetActivationSource source, std::string_view run_target)
     {
-        std::ostringstream origin;
-        origin << source;
-        Enqueue(origin.str(), run_target, false);
+        // This runs on an mw::com thread, outside the SDK's exception guard: nothing may unwind
+        // into the middleware (for example std::bad_alloc while building the snapshot).
+        try
+        {
+            std::ostringstream origin;
+            origin << source;
+            Enqueue(origin.str(), std::string{run_target}, false);
+        }
+        catch (const std::exception& e)
+        {
+            log_.Error("run_target_callback_failed", std::string{"activation event lost: "} + e.what());
+        }
+        catch (...)
+        {
+            log_.Error("run_target_callback_failed", "activation event lost: unknown exception");
+        }
     }
 
     /// Builds one immutable snapshot of raw values, queues it and wakes the collector thread.
